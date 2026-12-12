@@ -1,1 +1,110 @@
+<!DOCTYPE html>
+<html lang="ar" dir="rtl">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>مسح QR - تسجيل الحضور</title>
+    <script src="https://unpkg.com/html5-qrcode"></script>
+    <style>
+        body { font-family: 'Tajawal', sans-serif; background: #f0f4f8; padding: 20px; text-align: center; }
+        .container { max-width: 500px; margin: 0 auto; }
+        .card { background: white; padding: 20px; border-radius: 15px; box-shadow: 0 4px 15px rgba(0,0,0,0.1); margin-bottom: 20px; }
+        h2 { color: #1e3a5f; margin-bottom: 15px; }
+        #qrReader { width: 100%; max-width: 400px; margin: 0 auto; border: 2px solid #cbd5e1; border-radius: 10px; min-height: 250px; }
+        #result { margin-top: 15px; font-weight: bold; font-size: 1.1em; padding: 10px; border-radius: 8px; }
+        .success { background: #dcfce7; color: #166534; }
+        .error { background: #fee2e2; color: #991b1b; }
+        .info { background: #eff6ff; color: #1e40af; }
+    </style>
+</head>
+<body>
+    <div class="container">
+        <div class="card">
+            <h2>📷 جاري المسح...</h2>
+            <p id="sessionInfo" style="font-weight:bold; color:#1e3a5f; margin-bottom:10px;"></p>
+            <div id="qrReader"></div>
+            <div id="result" class="info">⏳ جاري تشغيل الكاميرا...</div>
+        </div>
+    </div>
 
+    <script>
+        const API_URL = 'https://script.google.com/macros/s/AKfycbx9HoShPxUoOXCCnD61hMJd76VN5Dbt_urGNB589g2UCQKQtGwuTU6fKbB9xvL5WUqR/exec';
+        
+        let currentSession = null;
+        let scannerInstance = null;
+
+        // قراءة بيانات الحصة من الرابط (URL)
+        const urlParams = new URLSearchParams(window.location.search);
+        const sessionDataStr = urlParams.get('session');
+        
+        if (sessionDataStr) {
+            currentSession = JSON.parse(decodeURIComponent(sessionDataStr));
+            document.getElementById('sessionInfo').innerText = 'المادة: ' + currentSession['المادة'] + ' | القاعة: ' + currentSession['القاعة'];
+        } else {
+            document.getElementById('result').innerText = '⚠️ لم يتم تحديد الحصة. يرجى العودة واختيار الحصة.';
+            document.getElementById('result').className = 'error';
+        }
+
+        // بدء المسح تلقائياً
+        window.onload = function() {
+            if (currentSession) {
+                startScanner();
+            }
+        };
+
+        function startScanner() {
+            const qrReader = document.getElementById('qrReader');
+            const resultDiv = document.getElementById('result');
+            
+            if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
+                resultDiv.innerHTML = '⚠️ المتصفح لا يدعم الكاميرا.';
+                resultDiv.className = 'error';
+                return;
+            }
+            
+            scannerInstance = new Html5Qrcode("qrReader");
+            scannerInstance.start(
+                { facingMode: "environment" },
+                { fps: 10, qrbox: { width: 250, height: 250 } },
+                (decodedText) => {
+                    scannerInstance.stop();
+                    processQRScan(decodedText);
+                }
+            ).catch(err => {
+                resultDiv.innerHTML = '⚠️ تعذر تشغيل الكاميرا. يرجى السماح بالوصول.';
+                resultDiv.className = 'error';
+                console.error(err);
+            });
+        }
+
+        async function processQRScan(qrData) {
+            const resultDiv = document.getElementById('result');
+            resultDiv.innerHTML = '⏳ جاري التحقق...';
+            resultDiv.className = 'info';
+            
+            try {
+                const response = await fetch(API_URL, {
+                    method: 'POST',
+                    body: JSON.stringify({ qrData: qrData, sessionData: currentSession })
+                });
+                const res = await response.json();
+                
+                if (res.success) {
+                    resultDiv.innerHTML = `✅ ${res.message}`;
+                    resultDiv.className = 'success';
+                } else {
+                    resultDiv.innerHTML = `❌ ${res.message}`;
+                    resultDiv.className = 'error';
+                }
+                
+                // إعادة تشغيل الكاميرا بعد ثانيتين
+                setTimeout(startScanner, 2000);
+            } catch (err) {
+                resultDiv.innerHTML = '❌ خطأ في الاتصال: ' + err.message;
+                resultDiv.className = 'error';
+                setTimeout(startScanner, 2000);
+            }
+        }
+    </script>
+</body>
+</html>
