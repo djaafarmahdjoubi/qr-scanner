@@ -3,61 +3,43 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>مسح QR - تسجيل الحضور</title>
-    <script src="https://unpkg.com/html5-qrcode"></script>
+    <title>اختيار الحصة - مسح QR</title>
     <style>
         body { font-family: 'Tajawal', sans-serif; background: #f0f4f8; padding: 20px; text-align: center; }
         .container { max-width: 500px; margin: 0 auto; }
         .card { background: white; padding: 20px; border-radius: 15px; box-shadow: 0 4px 15px rgba(0,0,0,0.1); margin-bottom: 20px; }
         h2 { color: #1e3a5f; margin-bottom: 15px; }
-        #qrReader { width: 100%; max-width: 400px; margin: 0 auto; border: 2px solid #cbd5e1; border-radius: 10px; min-height: 250px; }
-        #result { margin-top: 15px; font-weight: bold; font-size: 1.1em; padding: 10px; border-radius: 8px; }
-        .success { background: #dcfce7; color: #166534; }
-        .error { background: #fee2e2; color: #991b1b; }
-        .info { background: #eff6ff; color: #1e40af; }
-        select, input { width: 100%; padding: 10px; border-radius: 8px; border: 1px solid #cbd5e1; margin-bottom: 15px; }
-        button { background: #1e3a5f; color: white; padding: 12px 20px; border: none; border-radius: 8px; cursor: pointer; font-weight: bold; width: 100%; font-size: 1.1em; margin-bottom: 10px; }
-        button:disabled { opacity: 0.5; }
+        select, button { width: 100%; padding: 12px; border-radius: 8px; border: 1px solid #cbd5e1; margin-bottom: 15px; font-size: 1em; }
+        button { background: #1e3a5f; color: white; cursor: pointer; font-weight: bold; border: none; }
         .hidden { display: none; }
     </style>
 </head>
 <body>
     <div class="container">
         <div class="card">
-            <h2>📷 مسح QR لتسجيل الحضور</h2>
+            <h2>📷 اختيار الحصة</h2>
             
-            <!-- شاشة اختيار الأستاذ -->
             <div id="loginSection">
                 <label>اختر اسمك (الأستاذ):</label>
                 <select id="teacherSelect"><option value="">-- جاري التحميل... --</option></select>
                 <button onclick="loadSessions()">دخول</button>
             </div>
             
-            <!-- شاشة اختيار الحصة وتشغيل الكاميرا -->
             <div id="sessionSection" class="hidden">
                 <label>اختر الحصة التي تحرسها:</label>
                 <select id="sessionSelect">
                     <option value="">-- اختر الحصة --</option>
                 </select>
-                
-                <button id="startCameraBtn" onclick="startScanner()" disabled>▶️ تشغيل الكاميرا</button>
-                
-                <div id="qrReader" class="hidden"></div>
-                <div id="result" class="info">⏳ يرجى اختيار الحصة ثم الضغط على "تشغيل الكاميرا".</div>
+                <button onclick="openScannerPage()">▶️ بدء المسح</button>
             </div>
         </div>
     </div>
 
     <script>
-        // ⚠️ ضع هنا رابط النشر (Web App URL) الخاص بك
         const API_URL = 'https://script.google.com/macros/s/AKfycbx9HoShPxUoOXCCnD61hMJd76VN5Dbt_urGNB589g2UCQKQtGwuTU6fKbB9xvL5WUqR/exec';
-        
         let currentTeacher = '';
-        let currentSession = null;
         let allSessions = [];
-        let scannerInstance = null;
 
-        // تحميل قائمة الأساتذة عند بدء التشغيل
         window.onload = function() {
             fetch(API_URL + '?action=getTeachers')
                 .then(res => res.json())
@@ -68,7 +50,6 @@
                 });
         };
 
-        // جلب الحصص عند اختيار الأستاذ
         function loadSessions() {
             const teacher = document.getElementById('teacherSelect').value;
             if (!teacher) { alert('الرجاء اختيار اسمك'); return; }
@@ -89,97 +70,18 @@
                         });
                     }
                 });
-            
-            // تفعيل زر تشغيل الكاميرا عند اختيار حصة
-            document.getElementById('sessionSelect').addEventListener('change', function() {
-                const idx = this.value;
-                if (idx !== '') {
-                    currentSession = allSessions[idx];
-                    document.getElementById('startCameraBtn').disabled = false;
-                } else {
-                    document.getElementById('startCameraBtn').disabled = true;
-                }
-            });
         }
 
-        // بدء المسح (يتم استدعاؤها عند الضغط على الزر)
-        function startScanner() {
-            const qrReader = document.getElementById('qrReader');
-            const resultDiv = document.getElementById('result');
+        // فتح صفحة المسح في نافذة جديدة مع تمرير بيانات الحصة عبر الرابط
+        function openScannerPage() {
+            const idx = document.getElementById('sessionSelect').value;
+            if (idx === '') { alert('الرجاء اختيار الحصة'); return; }
             
-            if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
-                resultDiv.innerHTML = '⚠️ المتصفح لا يدعم الكاميرا.';
-                resultDiv.className = 'error';
-                return;
-            }
+            const session = allSessions[idx];
+            const sessionJson = encodeURIComponent(JSON.stringify(session));
             
-            // إظهار حاوية الكاميرا
-            qrReader.classList.remove('hidden');
-            resultDiv.innerHTML = '⏳ جاري تشغيل الكاميرا...';
-            resultDiv.className = 'info';
-            document.getElementById('startCameraBtn').disabled = true;
-
-            // إيقاف أي كاميرا سابقة إذا كانت تعمل
-            if (scannerInstance) {
-                scannerInstance.stop().then(() => {
-                    startNewScanner();
-                }).catch(err => { console.error(err); startNewScanner(); });
-            } else {
-                startNewScanner();
-            }
-            
-            function startNewScanner() {
-                scannerInstance = new Html5Qrcode("qrReader");
-                scannerInstance.start(
-                    { facingMode: "environment" },
-                    { fps: 10, qrbox: { width: 250, height: 250 } },
-                    (decodedText) => {
-                        scannerInstance.stop();
-                        processQRScan(decodedText);
-                    }
-                ).catch(err => {
-                    resultDiv.innerHTML = '⚠️ تعذر تشغيل الكاميرا. يرجى السماح بالوصول.';
-                    resultDiv.className = 'error';
-                    console.error(err);
-                    document.getElementById('startCameraBtn').disabled = false;
-                });
-            }
-        }
-
-        // معالجة المسح
-        async function processQRScan(qrData) {
-            const resultDiv = document.getElementById('result');
-            resultDiv.innerHTML = '⏳ جاري التحقق...';
-            resultDiv.className = 'info';
-            
-            if (!currentSession) {
-                resultDiv.innerHTML = '⚠️ يرجى اختيار الحصة أولاً.';
-                resultDiv.className = 'error';
-                return;
-            }
-            
-            try {
-                const response = await fetch(API_URL, {
-                    method: 'POST',
-                    body: JSON.stringify({ qrData: qrData, sessionData: currentSession })
-                });
-                const res = await response.json();
-                
-                if (res.success) {
-                    resultDiv.innerHTML = `✅ ${res.message}`;
-                    resultDiv.className = 'success';
-                } else {
-                    resultDiv.innerHTML = `❌ ${res.message}`;
-                    resultDiv.className = 'error';
-                }
-                
-                // إعادة تفعيل زر الكاميرا بعد المسح
-                document.getElementById('startCameraBtn').disabled = false;
-            } catch (err) {
-                resultDiv.innerHTML = '❌ خطأ في الاتصال: ' + err.message;
-                resultDiv.className = 'error';
-                document.getElementById('startCameraBtn').disabled = false;
-            }
+            // فتح صفحة scanner.html مع تمرير البيانات
+            window.open('scanner.html?session=' + sessionJson, '_blank');
         }
     </script>
 </body>
