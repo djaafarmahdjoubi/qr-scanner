@@ -72,7 +72,6 @@
                 });
         }
 
-        // فتح صفحة المسح في نافذة جديدة مع تمرير بيانات الحصة عبر الرابط
         function openScannerPage() {
             const idx = document.getElementById('sessionSelect').value;
             if (idx === '') { alert('الرجاء اختيار الحصة'); return; }
@@ -80,8 +79,8 @@
             const session = allSessions[idx];
             const sessionJson = encodeURIComponent(JSON.stringify(session));
             
-            // فتح صفحة scanner.html مع تمرير البيانات
-            window.open('scanner.html?session=' + sessionJson, '_blank');
+            // ✅ فتح صفحة scanner.html في نفس النافذة (لتجنب حظر الكاميرا)
+            window.location.href = 'scanner.html?session=' + sessionJson;
         }
     </script>
 </body>
