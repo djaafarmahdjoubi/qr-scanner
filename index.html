@@ -10,14 +10,15 @@
         .container { max-width: 500px; margin: 0 auto; }
         .card { background: white; padding: 20px; border-radius: 15px; box-shadow: 0 4px 15px rgba(0,0,0,0.1); margin-bottom: 20px; }
         h2 { color: #1e3a5f; margin-bottom: 15px; }
-        #qrReader { width: 100%; max-width: 400px; margin: 0 auto; border: 2px solid #cbd5e1; border-radius: 10px; }
+        #qrReader { width: 100%; max-width: 400px; margin: 0 auto; border: 2px solid #cbd5e1; border-radius: 10px; min-height: 250px; }
         #result { margin-top: 15px; font-weight: bold; font-size: 1.1em; padding: 10px; border-radius: 8px; }
         .success { background: #dcfce7; color: #166534; }
         .error { background: #fee2e2; color: #991b1b; }
         .info { background: #eff6ff; color: #1e40af; }
         select, input { width: 100%; padding: 10px; border-radius: 8px; border: 1px solid #cbd5e1; margin-bottom: 15px; }
-        button { background: #1e3a5f; color: white; padding: 10px 20px; border: none; border-radius: 8px; cursor: pointer; font-weight: bold; }
+        button { background: #1e3a5f; color: white; padding: 12px 20px; border: none; border-radius: 8px; cursor: pointer; font-weight: bold; width: 100%; font-size: 1.1em; margin-bottom: 10px; }
         button:disabled { opacity: 0.5; }
+        .hidden { display: none; }
     </style>
 </head>
 <body>
@@ -25,20 +26,24 @@
         <div class="card">
             <h2>📷 مسح QR لتسجيل الحضور</h2>
             
+            <!-- شاشة اختيار الأستاذ -->
             <div id="loginSection">
                 <label>اختر اسمك (الأستاذ):</label>
                 <select id="teacherSelect"><option value="">-- جاري التحميل... --</option></select>
                 <button onclick="loadSessions()">دخول</button>
             </div>
             
-            <div id="sessionSection" style="display: none;">
+            <!-- شاشة اختيار الحصة وتشغيل الكاميرا -->
+            <div id="sessionSection" class="hidden">
                 <label>اختر الحصة التي تحرسها:</label>
-                <select id="sessionSelect" onchange="onSessionChange()">
+                <select id="sessionSelect">
                     <option value="">-- اختر الحصة --</option>
                 </select>
                 
-                <div id="qrReader" style="margin-top: 15px;"></div>
-                <div id="result" class="info">⏳ جاري تحميل الكاميرا...</div>
+                <button id="startCameraBtn" onclick="startScanner()" disabled>▶️ تشغيل الكاميرا</button>
+                
+                <div id="qrReader" class="hidden"></div>
+                <div id="result" class="info">⏳ يرجى اختيار الحصة ثم الضغط على "تشغيل الكاميرا".</div>
             </div>
         </div>
     </div>
@@ -50,6 +55,7 @@
         let currentTeacher = '';
         let currentSession = null;
         let allSessions = [];
+        let scannerInstance = null;
 
         // تحميل قائمة الأساتذة عند بدء التشغيل
         window.onload = function() {
@@ -68,8 +74,8 @@
             if (!teacher) { alert('الرجاء اختيار اسمك'); return; }
             
             currentTeacher = teacher;
-            document.getElementById('loginSection').style.display = 'none';
-            document.getElementById('sessionSection').style.display = 'block';
+            document.getElementById('loginSection').classList.add('hidden');
+            document.getElementById('sessionSection').classList.remove('hidden');
             
             fetch(API_URL + '?action=getSessions&teacher=' + encodeURIComponent(teacher))
                 .then(res => res.json())
@@ -83,16 +89,20 @@
                         });
                     }
                 });
+            
+            // تفعيل زر تشغيل الكاميرا عند اختيار حصة
+            document.getElementById('sessionSelect').addEventListener('change', function() {
+                const idx = this.value;
+                if (idx !== '') {
+                    currentSession = allSessions[idx];
+                    document.getElementById('startCameraBtn').disabled = false;
+                } else {
+                    document.getElementById('startCameraBtn').disabled = true;
+                }
+            });
         }
 
-        function onSessionChange() {
-            const idx = document.getElementById('sessionSelect').value;
-            if (idx === '') return;
-            currentSession = allSessions[idx];
-            startScanner();
-        }
-
-        // بدء المسح
+        // بدء المسح (يتم استدعاؤها عند الضغط على الزر)
         function startScanner() {
             const qrReader = document.getElementById('qrReader');
             const resultDiv = document.getElementById('result');
@@ -103,19 +113,37 @@
                 return;
             }
             
-            const html5QrCode = new Html5Qrcode("qrReader");
-            html5QrCode.start(
-                { facingMode: "environment" },
-                { fps: 10, qrbox: { width: 250, height: 250 } },
-                (decodedText) => {
-                    html5QrCode.stop();
-                    processQRScan(decodedText);
-                }
-            ).catch(err => {
-                resultDiv.innerHTML = '⚠️ تعذر تشغيل الكاميرا. يرجى السماح بالوصول.';
-                resultDiv.className = 'error';
-                console.error(err);
-            });
+            // إظهار حاوية الكاميرا
+            qrReader.classList.remove('hidden');
+            resultDiv.innerHTML = '⏳ جاري تشغيل الكاميرا...';
+            resultDiv.className = 'info';
+            document.getElementById('startCameraBtn').disabled = true;
+
+            // إيقاف أي كاميرا سابقة إذا كانت تعمل
+            if (scannerInstance) {
+                scannerInstance.stop().then(() => {
+                    startNewScanner();
+                }).catch(err => { console.error(err); startNewScanner(); });
+            } else {
+                startNewScanner();
+            }
+            
+            function startNewScanner() {
+                scannerInstance = new Html5Qrcode("qrReader");
+                scannerInstance.start(
+                    { facingMode: "environment" },
+                    { fps: 10, qrbox: { width: 250, height: 250 } },
+                    (decodedText) => {
+                        scannerInstance.stop();
+                        processQRScan(decodedText);
+                    }
+                ).catch(err => {
+                    resultDiv.innerHTML = '⚠️ تعذر تشغيل الكاميرا. يرجى السماح بالوصول.';
+                    resultDiv.className = 'error';
+                    console.error(err);
+                    document.getElementById('startCameraBtn').disabled = false;
+                });
+            }
         }
 
         // معالجة المسح
@@ -145,11 +173,12 @@
                     resultDiv.className = 'error';
                 }
                 
-                setTimeout(startScanner, 2000);
+                // إعادة تفعيل زر الكاميرا بعد المسح
+                document.getElementById('startCameraBtn').disabled = false;
             } catch (err) {
                 resultDiv.innerHTML = '❌ خطأ في الاتصال: ' + err.message;
                 resultDiv.className = 'error';
-                setTimeout(startScanner, 2000);
+                document.getElementById('startCameraBtn').disabled = false;
             }
         }
     </script>
