@@ -15,7 +15,9 @@
         .success { background: #dcfce7; color: #166534; }
         .error { background: #fee2e2; color: #991b1b; }
         .info { background: #eff6ff; color: #1e40af; }
-        select { width: 100%; padding: 10px; border-radius: 8px; border: 1px solid #cbd5e1; margin-bottom: 15px; }
+        select, input { width: 100%; padding: 10px; border-radius: 8px; border: 1px solid #cbd5e1; margin-bottom: 15px; }
+        button { background: #1e3a5f; color: white; padding: 10px 20px; border: none; border-radius: 8px; cursor: pointer; font-weight: bold; }
+        button:disabled { opacity: 0.5; }
     </style>
 </head>
 <body>
@@ -23,14 +25,21 @@
         <div class="card">
             <h2>📷 مسح QR لتسجيل الحضور</h2>
             
-            <label style="display:block; font-weight:bold; margin-bottom:5px;">اختر الحصة:</label>
-            <select id="sessionSelect">
-                <option value="">-- اختر الحصة --</option>
-                <!-- سيتم تعبئتها بالبيانات من Apps Script -->
-            </select>
+            <div id="loginSection">
+                <label>اختر اسمك (الأستاذ):</label>
+                <select id="teacherSelect"><option value="">-- جاري التحميل... --</option></select>
+                <button onclick="loadSessions()">دخول</button>
+            </div>
             
-            <div id="qrReader"></div>
-            <div id="result" class="info">⏳ جاري تحميل الكاميرا...</div>
+            <div id="sessionSection" style="display: none;">
+                <label>اختر الحصة التي تحرسها:</label>
+                <select id="sessionSelect" onchange="onSessionChange()">
+                    <option value="">-- اختر الحصة --</option>
+                </select>
+                
+                <div id="qrReader" style="margin-top: 15px;"></div>
+                <div id="result" class="info">⏳ جاري تحميل الكاميرا...</div>
+            </div>
         </div>
     </div>
 
@@ -38,18 +47,49 @@
         // ⚠️ ضع هنا رابط النشر (Web App URL) الخاص بك
         const API_URL = 'https://script.google.com/macros/s/AKfycbx9HoShPxUoOXCCnD61hMJd76VN5Dbt_urGNB589g2UCQKQtGwuTU6fKbB9xvL5WUqR/exec';
         
+        let currentTeacher = '';
         let currentSession = null;
         let allSessions = [];
 
-        // تحميل الحصص (سنستخدم رابط API لجلب الحصص)
-        async function loadSessions() {
-            try {
-                const response = await fetch(API_URL + '?action=getSessions&teacher=' + encodeURIComponent('اسم_الأستاذ_هنا'));
-                const data = await response.json();
-                // ... (هذا الجزء مؤقت، سنقوم بتحسينه لاحقاً لجلب الحصص الحقيقية)
-            } catch (e) {
-                console.error('Error loading sessions:', e);
-            }
+        // تحميل قائمة الأساتذة عند بدء التشغيل
+        window.onload = function() {
+            fetch(API_URL + '?action=getTeachers')
+                .then(res => res.json())
+                .then(data => {
+                    const select = document.getElementById('teacherSelect');
+                    select.innerHTML = '<option value="">-- اختر اسمك --</option>';
+                    if (data.teachers) data.teachers.forEach(t => { select.innerHTML += `<option value="${t}">${t}</option>`; });
+                });
+        };
+
+        // جلب الحصص عند اختيار الأستاذ
+        function loadSessions() {
+            const teacher = document.getElementById('teacherSelect').value;
+            if (!teacher) { alert('الرجاء اختيار اسمك'); return; }
+            
+            currentTeacher = teacher;
+            document.getElementById('loginSection').style.display = 'none';
+            document.getElementById('sessionSection').style.display = 'block';
+            
+            fetch(API_URL + '?action=getSessions&teacher=' + encodeURIComponent(teacher))
+                .then(res => res.json())
+                .then(data => {
+                    const select = document.getElementById('sessionSelect');
+                    select.innerHTML = '<option value="">-- اختر الحصة --</option>';
+                    if (data.sessions) {
+                        allSessions = data.sessions;
+                        data.sessions.forEach((s, idx) => {
+                            select.innerHTML += `<option value="${idx}">${s['المادة']} - ${s['التاريخ']} - ${s['التوقيت']} - ${s['القاعة']}</option>`;
+                        });
+                    }
+                });
+        }
+
+        function onSessionChange() {
+            const idx = document.getElementById('sessionSelect').value;
+            if (idx === '') return;
+            currentSession = allSessions[idx];
+            startScanner();
         }
 
         // بدء المسح
@@ -78,27 +118,22 @@
             });
         }
 
-        // معالجة المسح (إرسال البيانات إلى Apps Script)
+        // معالجة المسح
         async function processQRScan(qrData) {
             const resultDiv = document.getElementById('result');
             resultDiv.innerHTML = '⏳ جاري التحقق...';
             resultDiv.className = 'info';
             
-            const session = {
-                date: '2027-01-15', // مؤقت
-                time: '08:00 - 10:00',
-                room: 'D5',
-                subject: 'الفيزياء',
-                examType: 'Final',
-                spec: 'L2-Phys',
-                group: 'G1',
-                teacher: 'اسم_الأستاذ_هنا'
-            };
+            if (!currentSession) {
+                resultDiv.innerHTML = '⚠️ يرجى اختيار الحصة أولاً.';
+                resultDiv.className = 'error';
+                return;
+            }
             
             try {
                 const response = await fetch(API_URL, {
                     method: 'POST',
-                    body: JSON.stringify({ qrData: qrData, sessionData: session })
+                    body: JSON.stringify({ qrData: qrData, sessionData: currentSession })
                 });
                 const res = await response.json();
                 
@@ -110,7 +145,6 @@
                     resultDiv.className = 'error';
                 }
                 
-                // إعادة تشغيل الكاميرا بعد ثانيتين
                 setTimeout(startScanner, 2000);
             } catch (err) {
                 resultDiv.innerHTML = '❌ خطأ في الاتصال: ' + err.message;
@@ -118,11 +152,6 @@
                 setTimeout(startScanner, 2000);
             }
         }
-
-        // بدء التشغيل
-        window.onload = function() {
-            startScanner();
-        };
     </script>
 </body>
 </html>
